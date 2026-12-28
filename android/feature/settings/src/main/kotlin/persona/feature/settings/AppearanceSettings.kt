@@ -65,8 +65,10 @@ fun AppearanceSettings(modifier: Modifier = Modifier, agentsDisplay: AgentListDi
     Column(modifier.fillMaxWidth()) {
         Text(stringResource(R.string.settings_style_intro), style = PersonaTheme.type.callout, color = palette.ink2)
         Spacer(Modifier.height(Tokens.Space.l))
+        StyleOption(AppStyle.Brief, selected = store.minimal, minimal = true) { store.setMinimal() }
+        Spacer(Modifier.height(Tokens.Space.m))
         AppStyle.entries.forEach { style ->
-            StyleOption(style, selected = style == current) { store.setStyle(style) }
+            StyleOption(style, selected = !store.minimal && style == current) { store.setStyle(style) }
             Spacer(Modifier.height(Tokens.Space.m))
         }
         ThemeColorOptions(store)
@@ -346,21 +348,22 @@ private class LayoutSample(row: PreviewRow, val tab: String) {
 }
 
 @Composable
-private fun StyleOption(style: AppStyle, selected: Boolean, onClick: () -> Unit) {
+private fun StyleOption(style: AppStyle, selected: Boolean, minimal: Boolean = false, onClick: () -> Unit) {
     val palette = PersonaTheme.palette
+    val defaultStyle = if (LocalAppStyleStore.current?.defaultMinimal == true) minimal else style == AppStyle.Default
     Row(
         Modifier.option(selected, onClick).padding(14.dp.dense),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StylePreview(style)
+        StylePreview(style, minimal)
         Spacer(Modifier.width(16.dp.dense))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(style.label, style = PersonaTheme.type.title, color = palette.ink)
-                if (style == AppStyle.Default) { Spacer(Modifier.width(8.dp.dense)); JTag(stringResource(R.string.settings_default)) }
+                Text(if (minimal) stringResource(R.string.settings_minimal_title) else style.label, style = PersonaTheme.type.title, color = palette.ink)
+                if (defaultStyle) { Spacer(Modifier.width(8.dp.dense)); JTag(stringResource(R.string.settings_default)) }
             }
             Spacer(Modifier.height(4.dp.dense))
-            Text(style.summary, style = PersonaTheme.type.callout, color = palette.ink2)
+            Text(if (minimal) stringResource(R.string.settings_minimal_summary) else style.summary, style = PersonaTheme.type.callout, color = palette.ink2)
         }
         Spacer(Modifier.width(8.dp.dense))
         // The card is the radio button; this one only shows the state, so a screen reader stops once.
@@ -404,12 +407,12 @@ private val PreviewCounts = listOf(Status.NeedsYou to 1, Status.Working to 1)
  * agent strips), and the same top navigation as the app. Glass shows its ambient light.
  */
 @Composable
-private fun StylePreview(style: AppStyle) {
+private fun StylePreview(style: AppStyle, minimal: Boolean) {
     // A picture: screen readers skip it (the option says which style it is) and taps reach the option around it,
     // not the headings, rows and tabs drawn in it.
     Box(Modifier.size(96.dp, 132.dp).clip(RoundedCornerShape(14.dp.corner)).clearAndSetSemantics {}) {
         Box(Modifier.requiredSize(320.dp, 440.dp).graphicsLayer { scaleX = 0.3f; scaleY = 0.3f }) {
-            PersonaTheme(darkTheme = PersonaTheme.darkTheme, style = style) {
+            PersonaTheme(darkTheme = PersonaTheme.darkTheme, style = style, minimal = minimal) {
                 CompositionLocalProvider(LocalReadingInset provides 0.dp, LocalGlassSource provides null) {
                     val palette = PersonaTheme.palette
                     Box(Modifier.fillMaxSize().background(palette.background).consumeWindowInsets(WindowInsets.navigationBars)) {

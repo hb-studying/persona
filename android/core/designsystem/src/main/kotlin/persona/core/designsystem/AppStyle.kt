@@ -92,10 +92,15 @@ enum class SidebarIconMode(val key: String) {
 }
 
 /** Device-wide appearance choices; not tied to a hub, so they survive re-pairing. */
-class AppStyleStore(context: Context) {
+class AppStyleStore(context: Context, val defaultMinimal: Boolean = false) {
     private val app = context.applicationContext
     private val preferences = app.getSharedPreferences("persona-appearance", Context.MODE_PRIVATE)
-    private val currentStyle = MutableStateFlow(AppStyle.fromKey(preferences.getString(KEY_STYLE, null)))
+    // Minimal is a separate saved preset. It reuses Brief's non-floating layout, so existing components
+    // and extensions can continue switching exhaustively over the same three layout families.
+    private val savedStyle = preferences.getString(KEY_STYLE, if (defaultMinimal) MINIMAL_KEY else null)
+    private val currentMinimal = mutableStateOf(savedStyle == MINIMAL_KEY)
+    val minimal: Boolean get() = currentMinimal.value
+    private val currentStyle = MutableStateFlow(if (minimal) AppStyle.Brief else AppStyle.fromKey(savedStyle))
     private val currentGlass = MutableStateFlow(GlassPreference.fromKey(preferences.getString(KEY_GLASS, null)))
     private val glassBuild by lazy {
         val version = app.packageManager.getPackageInfo(app.packageName, 0).longVersionCode
@@ -417,8 +422,12 @@ class AppStyleStore(context: Context) {
         preferences.edit().apply { if (value == null) remove(key) else putString(key, value) }.apply()
     }
 
-    fun setStyle(style: AppStyle) {
-        preferences.edit().putString(KEY_STYLE, style.key).apply()
+    fun setStyle(style: AppStyle) = selectStyle(style, false)
+    fun setMinimal() = selectStyle(AppStyle.Brief, true)
+
+    private fun selectStyle(style: AppStyle, minimal: Boolean) {
+        preferences.edit().putString(KEY_STYLE, if (minimal) MINIMAL_KEY else style.key).apply()
+        currentMinimal.value = minimal
         currentStyle.value = style
         ActiveStyle.value = style
     }
@@ -477,6 +486,7 @@ class AppStyleStore(context: Context) {
     private companion object {
         const val KEY_SIDEBAR = "sidebar-layout"
         const val KEY_STYLE = "style"
+        const val MINIMAL_KEY = "minimal"
         const val KEY_GLASS = "glass"
         const val KEY_GLASS_CEILING = "glass-ceiling-v1"
         const val KEY_PERSONA = "persona"

@@ -24,10 +24,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import persona.core.designsystem.icons.PhIcon
 import persona.core.designsystem.icons.PhIcons
 
 /** The composer trays are bounded independently of the transcript and the keyboard. */
@@ -92,6 +95,7 @@ fun AssistantTrayBar(
     Row(
         modifier
             .fillMaxWidth()
+            .then(if (PersonaTheme.isMinimal) Modifier.background(palette.background) else Modifier)
             .semantics { this[AssistantTrayFade] = AgentFilterFades(leading.value, trailing.value) }
             .then(fadeModifier)
             .horizontalScroll(scroll),
@@ -126,17 +130,65 @@ fun AssistantTrayEntry(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     hint: String? = null,
+    minimalIcon: PhIcon? = null,
 ) {
     val accessibleState = listOfNotNull(
         description.takeIf { it.isNotBlank() },
         hint?.takeIf { it.isNotBlank() },
     ).joinToString(". ")
     CompactTouchLayout {
-        when (PersonaTheme.style) {
+        if (PersonaTheme.isMinimal) {
+            MinimalTrayEntry(label, count, tone, expanded, accessibleState, onClick, modifier, enabled, minimalIcon)
+        } else when (PersonaTheme.style) {
             AppStyle.Glass -> GlassDockCapsule(label, count, tone, expanded, accessibleState, onClick, modifier, enabled)
             AppStyle.Brief -> BriefTrayEntry(label, count, tone, expanded, accessibleState, onClick, modifier, enabled)
             AppStyle.Board -> BoardTrayEntry(label, count, tone, expanded, accessibleState, onClick, modifier, enabled)
         }
+    }
+}
+
+/** An icon can replace the visual label without losing its meaning or the full count to TalkBack. */
+@Composable
+private fun MinimalTrayEntry(
+    label: String, count: Int, tone: AssistantTrayTone, expanded: Boolean, description: String,
+    onClick: () -> Unit, modifier: Modifier, enabled: Boolean, icon: PhIcon?,
+) {
+    val palette = PersonaTheme.palette
+    val ink = if (expanded || (icon == null && tone == AssistantTrayTone.Pending)) palette.ink else palette.ink2
+    val type = PersonaTheme.type.caption.copy(fontWeight = if (expanded) FontWeight.SemiBold else FontWeight.Medium)
+    Row(
+        modifier
+            .widthIn(min = Tokens.MinTouch.android)
+            .heightIn(min = AssistantTrayTokens.entryMinimumHeight)
+            .clipDrawing(CircleShape)
+            .then(if (expanded) Modifier.background(palette.sunken) else Modifier)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { stateDescription = description }
+            .padding(horizontal = Tokens.Space.sm, vertical = Tokens.Space.xs),
+        horizontalArrangement = Arrangement.spacedBy(Tokens.Space.xs, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            JIcon(icon, label, size = Tokens.Size.iconXS, tint = ink)
+        } else {
+            val dot = when {
+                tone != AssistantTrayTone.Progress -> assistantTrayColor(tone)
+                palette.dark -> Tokens.Common.Dark.Hue.blue
+                else -> Tokens.Common.Light.Hue.blue
+            }
+            Box(Modifier.size(Tokens.Size.dotS).clip(CircleShape).background(dot))
+            Text(label, style = type, color = ink, maxLines = 1, softWrap = false)
+        }
+        if (count > 0) {
+            Text(
+                countBadgeText(count), style = type.copy(fontFeatureSettings = TabularFigures),
+                color = ink, maxLines = 1, softWrap = false,
+                modifier = if (icon == null) Modifier else Modifier.clearAndSetSemantics {
+                    contentDescription = count.toString()
+                },
+            )
+        }
+        if (expanded) JIcon(PhIcons.CaretDown, null, size = Tokens.Size.markXS, tint = ink)
     }
 }
 

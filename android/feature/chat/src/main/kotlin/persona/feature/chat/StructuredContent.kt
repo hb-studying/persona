@@ -373,7 +373,7 @@ internal fun MergedUserBubble(items: List<Item>, updates: Map<String, ChatTextUp
     val fromCard = models.any { it.fromCard }
     PickableMessageColumn(target.takeIf { menu }, Modifier.fillMaxWidth()) {
         if (bubble) {
-            MessageContextGroup(contexts, "${items.firstOrNull()?.id.orEmpty()}/contexts", uri::openUri)
+            UserMessageContexts(contexts, "$primaryId/contexts", uri::openUri)
             AttachedFileCards(attached)
             if (fromCard) Text(stringResource(R.string.chat_from_card), Modifier.align(Alignment.End).padding(bottom = Tokens.Space.xs),
                 style = PersonaTheme.type.caption, color = PersonaTheme.palette.ink2, maxLines = 1)
@@ -423,7 +423,7 @@ internal fun MergedUserBubble(items: List<Item>, updates: Map<String, ChatTextUp
                 leading = leading,
                 contentModifier = bubbleModifier,
             ) {
-                MessageContextGroup(contexts, "${items.firstOrNull()?.id.orEmpty()}/contexts", uri::openUri)
+                UserMessageContexts(contexts, "$primaryId/contexts", uri::openUri)
                 AttachedFileCards(attached)
             }
             if (openingSource != null) Box(Modifier.align(Alignment.End)) { footer?.invoke() }

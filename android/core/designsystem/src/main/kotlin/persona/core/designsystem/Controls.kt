@@ -640,6 +640,8 @@ internal fun JSegmentedStrip(options: List<JSegment>, selected: Int, onSelect: (
             }
         }
         AppStyle.Brief -> {
+            val minimal = PersonaTheme.isMinimal
+            val selectedInk = if (minimal) palette.accent else palette.ink
             val gap = if (compact) Tokens.Space.s else JSegmentedBriefGap
             val tabs: @Composable () -> Unit = {
                 options.forEachIndexed { index, segment ->
@@ -649,10 +651,10 @@ internal fun JSegmentedStrip(options: List<JSegment>, selected: Int, onSelect: (
                         Modifier.revealWhenSelected(revealIn, on, revealMargin).clickable(role = Role.Tab) { onSelect(index) }.semantics { this.selected = on; spoken?.let { contentDescription = it } }.padding(vertical = 6.dp.dense),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        if (segment.countTone == null) Text(text(segment), style = type.label, color = if (on) palette.ink else palette.ink3, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                        else TonedSegmentLabel(segment, type.label, if (on) palette.ink else palette.ink3)
+                        if (segment.countTone == null) Text(text(segment), style = type.label, color = if (on) selectedInk else palette.ink3, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        else TonedSegmentLabel(segment, type.label, if (on) selectedInk else palette.ink3)
                         Spacer(Modifier.height(6.dp.dense))
-                        Box(Modifier.size(20.dp, 2.5.dp).clip(CircleShape).background(if (on) palette.ink else Color.Transparent))
+                        Box(Modifier.size(if (minimal) 28.dp else 20.dp, 2.5.dp).clip(CircleShape).background(if (on) selectedInk else Color.Transparent))
                     }
                 }
             }

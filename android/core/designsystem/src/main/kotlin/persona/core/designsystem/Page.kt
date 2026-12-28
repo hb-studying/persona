@@ -258,6 +258,7 @@ private fun PageFrame(
                 }
             }
         } else {
+            val minimal = PersonaTheme.isMinimal
             // Brief and Board use the same measured policy. Their bars take layout space instead of floating, but the
             // content slot and its state stay identical when a posture change selects split or single layout.
             SubcomposeLayout(
@@ -309,7 +310,7 @@ private fun PageFrame(
                     else -> 0
                 }
                 val contentHeight = ((split?.bodyHeight ?: constraints.maxHeight - bottomSpace) - topHeight).coerceAtLeast(0)
-                val clipBody = split != null || (reserveDocklessNavigation && (navigationBottom > 0 || bodyStart > 0 || bodyEnd > 0))
+                val clipBody = minimal || split != null || (reserveDocklessNavigation && (navigationBottom > 0 || bodyStart > 0 || bodyEnd > 0))
                 val body = subcompose(PageSlot.Content) {
                     if (probePage != null) AdaptiveBoundsProbe(
                         probePage,

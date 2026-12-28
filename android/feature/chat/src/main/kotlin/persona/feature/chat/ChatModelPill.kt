@@ -324,6 +324,35 @@ internal fun pillContent(view: PillView, pending: PillSetup?, ultracode: Boolean
 /** How long a requested runtime switch is drawn on a Persona chat's pill at most while the hub carries it out. */
 internal const val SWITCH_DRAWN_MILLIS = 120_000L
 
+@Composable
+private fun waitingModelSwitch(session: Session?, requested: ModelPick?, clear: () -> Unit): ModelPick? {
+    LaunchedEffect(requested, session?.launcher) {
+        val target = requested ?: return@LaunchedEffect
+        // A switch the hub expired or refused never lands: stop drawing it, the row says what runs.
+        if (!PersonaModelPanel.switchSettled(session, target.launcher)) kotlinx.coroutines.delay(SWITCH_DRAWN_MILLIS)
+        clear()
+    }
+    return requested?.takeUnless { PersonaModelPanel.switchSettled(session, it.launcher) }
+}
+
+@Composable
+private fun ComposerModelButton(
+    content: ModelPillContent, spoken: String, width: ModelPillWidth, open: Boolean, enabled: Boolean,
+    onOpen: (() -> Unit)?, modifier: Modifier = Modifier,
+) {
+    val placement = LocalComposerModelAccess.current
+    if (placement?.show == false) publishMinimalModel(content, spoken, enabled && onOpen != null)
+    LaunchedEffect(placement?.openRequested) {
+        if (placement?.openRequested == true) {
+            if (enabled) onOpen?.invoke()
+            placement.onOpenHandled()
+        }
+    }
+    if (placement?.show != false) {
+        JModelPill(content, spoken, onOpen, modifier.testTag("model-pill"), width = width, open = open, enabled = enabled)
+    }
+}
+
 /** Immediate local feedback until a fresh authority observes the switch, independent of transcript size. */
 internal data class DrawnSwitch(val switch: PendingSwitch?, val observation: Long)
 
@@ -398,17 +427,7 @@ internal fun AgentModelPill(
     val canSpeed = AgentModelPanel.canSwitchSpeed(session)
     val canOpen = model || effort || canSpeed || pending != null || AgentModelPanel.switchesEngine(session, features)
     val editable = online && state.available && canOpen
-    val placement = LocalComposerModelAccess.current
-    LaunchedEffect(placement?.openRequested) {
-        if (placement?.openRequested == true) {
-            if (editable && !picking) open = true
-            placement.onOpenHandled()
-        }
-    }
-    if (placement?.show != false) {
-        JModelPill(content, spoken, if (canOpen) ({ open = true }) else null, Modifier.testTag("model-pill"), width = width, open = open,
-            enabled = editable && !picking)
-    }
+    ComposerModelButton(content, spoken, width, open, editable && !picking, if (canOpen) ({ open = true }) else null)
     if (!open) return
     val panel = AgentModelPanel.panel(session, launchers, ::listFor, features)
     fun step(s: ModeStep) = when (s) {
@@ -717,27 +736,10 @@ fun PersonaModelPill(
         if (open) info?.launchers.orEmpty().forEach { readModels(it.name, again = true) }
     }
     val view = PersonaModelPanel.pill(chat, setup, info, lists.list(machineId, setup.provider))
-    val waitingSwitch = requestedSwitch?.takeUnless { PersonaModelPanel.switchSettled(session, it.launcher) }
-    LaunchedEffect(requestedSwitch, session?.launcher) {
-        val target = requestedSwitch ?: return@LaunchedEffect
-        if (PersonaModelPanel.switchSettled(session, target.launcher)) { requestedSwitch = null; return@LaunchedEffect }
-        // A switch the hub expired or refused never lands: stop drawing it, the row says what runs.
-        kotlinx.coroutines.delay(SWITCH_DRAWN_MILLIS)
-        requestedSwitch = null
-    }
+    val waitingSwitch = waitingModelSwitch(session, requestedSwitch) { requestedSwitch = null }
     val pendingSetup = waitingSwitch?.let { PersonaModelPanel.pendingPill(chat, it, info, lists.list(machineId, it.launcher)) }
     val (content, spoken) = pillContent(view, pendingSetup, false, res, runtime = true)
-    val placement = LocalComposerModelAccess.current
-    LaunchedEffect(placement?.openRequested) {
-        if (placement?.openRequested == true) {
-            if (enabled && management != null) open = true
-            placement.onOpenHandled()
-        }
-    }
-    if (placement?.show != false) {
-        JModelPill(content, spoken, if (management != null) ({ open = true }) else null, modifier.testTag("model-pill"), width = width, open = open,
-            enabled = enabled)
-    }
+    ComposerModelButton(content, spoken, width, open, enabled, if (management != null) ({ open = true }) else null, modifier)
     suspend fun drawWhile(next: DrawnPick, write: suspend () -> Unit) =
         drawWhileWriting(drawn, next, { drawn = it }, { onNotice(operationFeedback(it).text.resolve(res)) }, write)
     fun keep(pick: ModelPick?, after: () -> Unit = {}) {

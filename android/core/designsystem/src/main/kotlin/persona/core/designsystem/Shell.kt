@@ -399,7 +399,7 @@ fun HomeNavigation(
             verticalPadding = Tokens.Space.xs,
             inlineSpacing = Tokens.Space.s,
             trailingSpacing = Tokens.Space.s,
-            centerSwitcher = false,
+            centerSwitcher = PersonaTheme.isMinimal,
             centerInlineVertically = true,
             endAccessory = null,
             endAccessoryOffset = Tokens.Space.flush,

@@ -340,6 +340,20 @@ internal object Palettes {
         terminalBackground = Color(0xFF070708), terminalText = Color(0xFFE6E3DA), scrim = Color(0x99000000), dark = true,
     )
 
+    // Neutral reading surfaces with stronger secondary text. Board supplies accessible
+    // blue progress tokens for both appearances, independent of the chosen theme accent.
+    private fun PersonaPalette.readingColors(board: PersonaPalette) = copy(
+        ink2 = lerp(ink2, ink, 0.20f), ink3 = lerp(ink3, ink, 0.12f),
+        line = lerp(line, ink, 0.06f),
+        surface = lerp(surface, ink, 0.025f), surfaceOpaque = lerp(surfaceOpaque, ink, 0.025f),
+        sunken = lerp(background, ink, if (dark) 0.06f else 0.04f),
+        accent = board.working.text, accentSoft = board.working.tint, link = board.working.text,
+        working = board.working,
+    )
+    private val MinimalLight = BriefLight.readingColors(BoardLight)
+    private val MinimalDark = BriefDark.readingColors(BoardDark)
+    fun minimal(dark: Boolean): PersonaPalette = if (dark) MinimalDark else MinimalLight
+
     fun of(style: AppStyle, dark: Boolean): PersonaPalette = when (style) {
         AppStyle.Glass -> if (dark) GlassDark else GlassLight
         AppStyle.Brief -> if (dark) BriefDark else BriefLight

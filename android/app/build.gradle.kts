@@ -101,6 +101,8 @@ android {
     buildFeatures { resValues = true }
     defaultConfig {
         applicationId = appId
+        buildConfigField("boolean", "DEFAULT_MINIMAL", providers.gradleProperty("personaDefaultMinimal")
+            .map { it.toBoolean().toString() }.orElse("false").get())
         versionCode = providers.gradleProperty("personaVersionCode").orElse("1").get().toInt().also {
             require(it in 1..2100000000) { "Invalid Android version code" }
         }
