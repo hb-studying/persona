@@ -103,6 +103,35 @@ import persona.core.domain.sort.canApprove
  *  rows or its tray is open; Held pushes is the main conversation's, with low-distraction mode on. */
 internal enum class AssistantTray { NeedsYou, Running, Parked, Finished, HeldPushes }
 
+/** An uncounted row can still open a task. Keep that distinction separate from the displayed totals. */
+internal data class AssistantTrayBarItems(
+    val needs: Int = 0,
+    val running: Int = 0,
+    val parked: Int = 0,
+    val finished: Int = 0,
+    val held: Int? = null,
+    val hasRunningDetails: Boolean = false,
+    val hasParkedDetails: Boolean = false,
+    val heldFailed: Boolean = false,
+) {
+    fun count(tray: AssistantTray): Int = when (tray) {
+        AssistantTray.NeedsYou -> needs
+        AssistantTray.Running -> running
+        AssistantTray.Parked -> parked
+        AssistantTray.Finished -> finished
+        AssistantTray.HeldPushes -> held ?: 0
+    }
+
+    fun visible(tray: AssistantTray, expanded: AssistantTray?, minimal: Boolean): Boolean = when {
+        tray == AssistantTray.HeldPushes && held == null -> false
+        tray == expanded || count(tray) > 0 -> true
+        tray == AssistantTray.Running -> !minimal || hasRunningDetails
+        tray == AssistantTray.HeldPushes -> !minimal || heldFailed
+        tray == AssistantTray.Parked -> minimal && hasParkedDetails
+        else -> !minimal && tray == AssistantTray.NeedsYou
+    }
+}
+
 @Stable
 internal class AssistantTrayState {
     var expanded by mutableStateOf<AssistantTray?>(null)
@@ -286,7 +315,7 @@ private data class AssistantTrayDimensions(
     val screenHeight: Dp,
 )
 
-/** Real task/session/interaction projections, with one bounded panel above its permanent two-entry bar. [requests] are
+/** Real task/session/interaction projections, with one bounded panel above its entry bar. [requests] are
  *  the cards this screen may show: the conversation's own, and its tasks' and Agents' (each goes to its task's or Agent's
  *  row; one that belongs to neither is not this conversation's). */
 @Composable
@@ -527,6 +556,15 @@ internal fun AssistantTrays(host: AssistantTaskHost, state: AssistantTrayState,
     }
     // Every style folds tasks idle for 48h into one quiet shortcut line under In progress (iOS `shelvedLine`, #4339 C18).
     val shelvedLine = true
+    val barItems = AssistantTrayBarItems(
+        needs = needsCount, running = runningProjection.count,
+        parked = entries.parkedCount, finished = entries.finished.size,
+        held = heldGroups.total.takeIf { showHeldEntry },
+        hasRunningDetails = runningProjection.hasVisibleRows || (shelvedLine && entries.shelved.isNotEmpty()) ||
+            (backgroundRecords && onBackground != null),
+        hasParkedDetails = entries.parked.isNotEmpty(),
+        heldFailed = heldFailed,
+    )
     NeedsYouAutoOpenEffect(everyTodo, state, needsCount)
     // the tray closes once its last thing is handled; tapped while empty it still opens "All caught up"
     LaunchedEffect(needsCount) { if (needsCount == 0 && state.expanded == AssistantTray.NeedsYou) state.expanded = null }
@@ -571,13 +609,7 @@ internal fun AssistantTrays(host: AssistantTaskHost, state: AssistantTrayState,
             ) {
                 LazyColumn(contentPadding = PaddingValues(bottom = Tokens.Space.xs)) {
                     item {
-                        val count = when (tray) {
-                            AssistantTray.NeedsYou -> needsCount
-                            AssistantTray.Running -> runningProjection.count
-                            AssistantTray.Parked -> entries.parkedCount
-                            AssistantTray.Finished -> entries.finished.size
-                            AssistantTray.HeldPushes -> heldGroups.total
-                        }
+                        val count = barItems.count(tray)
                         TrayPanelHeader(
                             title = stringResource(tray.label),
                             countText = pluralStringResource(R.plurals.chat_tray_items, count, count),
@@ -806,12 +838,8 @@ internal fun AssistantTrays(host: AssistantTaskHost, state: AssistantTrayState,
         }
         AssistantTrayEntries(
             state = state,
-            showHeldEntry = showHeldEntry,
-            needsCount = needsCount,
-            runningCount = runningProjection.count,
-            parkedCount = entries.parkedCount,
-            finishedCount = entries.finished.size,
-            heldCount = heldGroups.total,
+            items = barItems,
+            onOpenBoard = if (boardCount > 0) ({ host.sheet.value = TaskSheet.Board }) else null,
             leading = {
                 leading?.invoke()
                 if (rolesOn && pipelineItems.isNotEmpty()) {
@@ -1053,40 +1081,34 @@ private fun trayPanelAction(
 }
 
 @Composable
-private fun AssistantTrayEntries(
+internal fun AssistantTrayEntries(
     state: AssistantTrayState,
-    showHeldEntry: Boolean,
-    needsCount: Int,
-    runningCount: Int,
-    parkedCount: Int,
-    finishedCount: Int,
-    heldCount: Int,
-    leading: (@Composable () -> Unit)?,
+    items: AssistantTrayBarItems,
+    onOpenBoard: (() -> Unit)? = null,
+    leading: (@Composable () -> Unit)? = null,
 ) {
+    val minimal = PersonaTheme.isMinimal
+    val visible = AssistantTray.entries.filter { items.visible(it, state.expanded, minimal) }
+    // The other way to reach older results is the All button in one of these three panels.
+    val showBoard = minimal && onOpenBoard != null && visible.none {
+        it == AssistantTray.Running || it == AssistantTray.Parked || it == AssistantTray.Finished
+    }
+    if (visible.isEmpty() && !showBoard && leading == null) return
     // Content-width entries at the leading edge; overflowing trays or large fonts scroll with soft edge fades.
     AssistantTrayBar(Modifier.testTag("assistant-tray-bar")) {
         leading?.invoke()
-        // Parked and Finished are there while they have rows or their tray is open (an emptied tray stays reachable till it closes)
-        for (tray in AssistantTray.entries.filter {
-            (it != AssistantTray.HeldPushes || showHeldEntry) &&
-                (it != AssistantTray.Parked || parkedCount > 0 || state.expanded == AssistantTray.Parked) &&
-                (it != AssistantTray.Finished || finishedCount > 0 || state.expanded == AssistantTray.Finished)
-        }) key(tray) {
+        for (tray in visible) key(tray) {
             // the open entry shows whole, its count and caret included, however far the row scrolls for it (the web's
             // scrollIntoView): with three entries a phone's row can end in the middle of the last one
             val reveal = remember { BringIntoViewRequester() }
             val open = state.expanded == tray
             LaunchedEffect(open) { if (open) reveal.bringIntoView() }
-            val count = when (tray) {
-                AssistantTray.NeedsYou -> needsCount
-                AssistantTray.Running -> runningCount
-                AssistantTray.Parked -> parkedCount
-                AssistantTray.Finished -> finishedCount
-                AssistantTray.HeldPushes -> heldCount
-            }
+            val count = items.count(tray)
             val hint = stringResource(when (tray) {
                 AssistantTray.NeedsYou -> if (count > 0) R.string.chat_tray_hint_needs else R.string.chat_tray_hint_needs_empty
-                AssistantTray.Running -> if (count > 0) R.string.chat_tray_hint_running else R.string.chat_tray_hint_running_empty
+                AssistantTray.Running -> if (count > 0 || (minimal && items.hasRunningDetails)) {
+                    R.string.chat_tray_hint_running
+                } else R.string.chat_tray_hint_running_empty
                 AssistantTray.Parked -> R.string.chat_tray_hint_parked
                 AssistantTray.Finished -> R.string.chat_tray_hint_finished
                 AssistantTray.HeldPushes -> R.string.chat_tray_hint_held
@@ -1100,7 +1122,14 @@ private fun AssistantTrayEntries(
             }, open,
                 stringResource(if (open) R.string.chat_tray_expanded else R.string.chat_tray_collapsed),
                 { state.toggle(tray) }, Modifier.testTag("assistant-entry-${tray.tag}").bringIntoViewRequester(reveal),
-                enabled = true, hint = hint)
+                enabled = true, hint = hint,
+                minimalIcon = if (minimal && tray == AssistantTray.HeldPushes) PersonaIcons.notifications else null)
+        }
+        if (showBoard && onOpenBoard != null) {
+            JIconButton(
+                PersonaIcons.todo, stringResource(R.string.chat_task_board_title), onOpenBoard,
+                modifier = Modifier.testTag("assistant-task-board"), raised = false,
+            )
         }
     }
 }
@@ -1120,10 +1149,12 @@ private inline fun AssistantTrayLayout(
 ) {
     val latestMax by rememberUpdatedState(maximumListHeight)
     val latestCap by rememberUpdatedState(maximumCap)
-    val policy = remember(dimensions) {
+    val minimal = PersonaTheme.isMinimal
+    val policy = remember(dimensions, minimal) {
         assistantTrayMeasurePolicy(
             dimensions.horizontalPadding, dimensions.expandedTopPadding, dimensions.collapsedTopPadding,
             dimensions.bottomPadding, dimensions.verticalGap, dimensions.cardPadding, dimensions.minimumListHeight,
+            omitEmptyRows = minimal,
             maximumCap = { latestCap },
             maximumListHeight = { latestMax(it) },
         )
@@ -1139,6 +1170,7 @@ private fun assistantTrayMeasurePolicy(
     verticalGap: Dp,
     cardPadding: Dp,
     minimumListHeight: Dp,
+    omitEmptyRows: Boolean,
     maximumCap: () -> Dp = { AssistantTrayTokens.maximumHeight },
     maximumListHeight: (Dp) -> Dp,
 ) = MeasurePolicy { measurables, constraints ->
@@ -1169,6 +1201,8 @@ private fun assistantTrayMeasurePolicy(
             constraints.maxHeight
         }
         val placeable = measurable.measure(childLoose.copy(maxHeight = maxChildHeight))
+        // A supplied leading slot (e.g. To Decide) can itself have no entries.
+        if (omitEmptyRows && placeable.height == 0) continue
         placeables[index] = placeable
         nonCardHeight += gapBefore + placeable.height
         nonCardCount++

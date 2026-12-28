@@ -801,13 +801,22 @@ internal fun HeaderModeButton(
 ) {
     val resources = LocalResources.current
     var open by remember { mutableStateOf(false) }
+    val pickers = LocalMinimalComposerPickers.current
+    if (pickers != null) LaunchedEffect(pickers.openMode) {
+        if (pickers.openMode) {
+            open = true
+            onOverlay(true)
+            pickers.openMode = false
+        }
+    }
     LaunchedEffect(openRequested) { if (openRequested) { open = true; onOverlay(true); onOpenHandled() } }
     var asked by remember(session.key) { mutableStateOf<Pair<SessionModes.Confirmation, String>?>(null) }
     var changing by remember(session.key) { mutableStateOf(false) }
     LaunchedEffect(open, asked) { onOverlay(open || asked != null) }
     DisposableEffect(Unit) { onDispose { onOverlay(false) } }
     val mode = SessionModes.current(session)
-    val words = stringResource(R.string.chat_modes_header, SessionModes.currentLabel(session, resources) ?: stringResource(R.string.chat_modes_unknown))
+    val modeLabel = SessionModes.currentLabel(session, resources) ?: stringResource(R.string.chat_modes_unknown)
+    val words = stringResource(R.string.chat_modes_header, modeLabel)
     val switchable = session.canChangeModes || session.canConfigureStoppedClaudeModes || session.canSwitchListedModes
     val editable = state.available && online && switchable
     // A restart into Allow Everything that waits for the turn (#6513): the button keeps the mode the agent runs in and says it.
@@ -819,7 +828,8 @@ internal fun HeaderModeButton(
         state.run(session, ChatAction.Modes(permissionMode = to)) { changing = false }
     }
     Box {
-        JModeButton(
+        if (pickers != null) SideEffect { pickers.modeLabel = modeLabel }
+        else JModeButton(
             SessionModes.headerIcon(session),
             SessionModes.headerTone(session),
             pending?.let { words + resources.getString(R.string.chat_modes_hint_separator) + it } ?: words,

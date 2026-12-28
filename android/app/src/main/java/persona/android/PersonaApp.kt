@@ -54,7 +54,7 @@ class PersonaApp : Application() {
     }
 
     /** Settings › Interface style; device-wide, kept across pairings. */
-    val appearance: persona.core.designsystem.AppStyleStore by lazy { persona.core.designsystem.AppStyleStore(this) }
+    val appearance: persona.core.designsystem.AppStyleStore by lazy { persona.core.designsystem.AppStyleStore(this, defaultMinimal = BuildConfig.DEFAULT_MINIMAL) }
 
     /** The GitHub star prompts (#5761); device-wide like the appearance, kept across pairings. */
     val starPrompt: persona.core.designsystem.StarPromptStore by lazy { persona.core.designsystem.StarPromptStore(this) }

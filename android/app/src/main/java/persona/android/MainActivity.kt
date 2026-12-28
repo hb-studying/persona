@@ -181,7 +181,7 @@ class MainActivity : ComponentActivity() {
                         isAppearanceLightNavigationBars = !dark
                     }
                 }
-                PersonaTheme(darkTheme = dark, style = style) {
+                PersonaTheme(darkTheme = dark, style = style, minimal = app.appearance.minimal) {
                     val hub by app.hub.collectAsStateWithLifecycle()
                     val ready by app.pairingReady.collectAsStateWithLifecycle()
                     val failed by app.pairingRestoreError.collectAsStateWithLifecycle()

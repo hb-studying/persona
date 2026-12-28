@@ -8,7 +8,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
@@ -20,14 +24,20 @@ import persona.core.contracts.api.ChatComposerService
 import persona.core.contracts.generated.UIPlacementEntryVariantID
 import persona.core.contracts.generated.UIPlacementVisibility
 import persona.core.designsystem.ComposerModelPillSlot
+import persona.core.designsystem.ModelPillContent
 import persona.core.designsystem.ModelPillWidth
 import persona.core.designsystem.JAction
 import persona.core.designsystem.JIconButton
+import persona.core.designsystem.PersonaTheme
 import persona.core.designsystem.Tokens
 import persona.core.designsystem.icons.PersonaIcons
 import persona.core.designsystem.icons.dismissKeyboard
+import persona.core.moduleapi.ComposerStarterAction
 import persona.core.moduleapi.ConversationMenuSlots
 import persona.core.moduleapi.asMenuActions
+import persona.core.moduleapi.globalVisibilityTarget
+import persona.core.moduleapi.secondaryPlacementForm
+import persona.core.moduleapi.visibilityTarget
 
 internal enum class ComposerToolsMenu { All, AttachLocal }
 
@@ -58,6 +68,26 @@ enum class ComposerModelVariant(val id: UIPlacementEntryVariantID) {
 internal data class ComposerModelAccess(val show: Boolean, val openRequested: Boolean, val onOpenHandled: () -> Unit)
 internal val LocalComposerModelAccess = staticCompositionLocalOf<ComposerModelAccess?> { null }
 
+// Both pickers stay mounted for slash commands. Their menu entries also describe read-only sessions.
+internal class MinimalComposerPickers {
+    var openMode by mutableStateOf(false)
+    var modeLabel by mutableStateOf<String?>(null)
+    var modelLabel by mutableStateOf<String?>(null)
+    var modelEnabled by mutableStateOf(true)
+}
+
+internal val LocalMinimalComposerPickers = staticCompositionLocalOf<MinimalComposerPickers?> { null }
+
+@Composable
+internal fun publishMinimalModel(content: ModelPillContent, spoken: String, enabled: Boolean) {
+    val pickers = LocalMinimalComposerPickers.current ?: return
+    SideEffect {
+        pickers.modelLabel = if (content.pending || content.loading != null || content.failed) spoken
+            else listOfNotNull(content.model ?: content.provider, content.effort).joinToString(" · ")
+        pickers.modelEnabled = enabled
+    }
+}
+
 internal fun ChatActionPlacement.referenceShortcut(hasMentions: Boolean, otherReferences: Boolean): ComposerReference? {
     if (!hasMentions) return null
     val file = choice(ComposerTool.ReferenceFile) == UIPlacementVisibility.More
@@ -86,6 +116,7 @@ internal fun ChatActionPlacement.hasOverflow(
 
 internal class ComposerToolLayout(
     val placement: ChatActionPlacement,
+    val deferred: Set<ComposerTool>,
     val pinned: List<ComposerTool>,
     val useToolRow: Boolean,
     val otherReferences: Boolean,
@@ -105,11 +136,25 @@ internal fun composerToolLayout(
     session: SessionKey, enabled: Boolean, compactShell: Boolean, mentions: ComposerMentions?,
     dictation: DictationControl?, expand: Boolean, canAttach: Boolean, hasModel: Boolean, showModel: Boolean, hasCommands: Boolean,
 ): ComposerToolLayout {
-    val placement = currentConversationShell().composer
+    val shell = currentConversationShell()
+    val placement = shell.composer
+    val minimal = PersonaTheme.isMinimal
+    // Only move default pins. A hidden item, an explicit pin or a custom order belongs to the user.
+    val deferred = if (minimal) {
+        val form = secondaryPlacementForm()
+        remember(shell, form) {
+            val snapshot = shell.actionSnapshot
+            setOf(ComposerTool.Model, ComposerTool.Expand).filterTo(mutableSetOf()) { tool ->
+                placement.choice(tool) == UIPlacementVisibility.Pinned && !placement.orders(tool.id) &&
+                    snapshot?.visibilityTarget(ComposerTool.region, form, tool.id)?.hasOverride != true &&
+                    snapshot?.globalVisibilityTarget(ComposerTool.region, tool.id)?.hasOverride != true
+            }
+        }
+    } else emptySet()
     val modelChoice = placement.choice(ComposerTool.Model)
     val otherReferences = mentions?.let { it.roles != null || it.tasks != null || it.skills != null || it.directions.isNotEmpty() } == true
     val nativeTools = ComposerTool.entries.filter { tool ->
-        placement.choice(tool) == UIPlacementVisibility.Pinned && when (tool) {
+        tool !in deferred && placement.choice(tool) == UIPlacementVisibility.Pinned && when (tool) {
             ComposerTool.Attachments -> !compactShell || enabled
             ComposerTool.LocalAttachment -> enabled && canAttach
             ComposerTool.ReferenceFile, ComposerTool.ReferenceSession -> enabled && mentions != null
@@ -119,16 +164,18 @@ internal fun composerToolLayout(
         }
     }
     val pinnedTools = placement.order(nativeTools) { it.id }
-    val toolRow = pinnedTools != nativeTools || pinnedTools.any { it.defaultVisibility == UIPlacementVisibility.More }
+    val toolRow = pinnedTools != nativeTools || pinnedTools.any { it.defaultVisibility == UIPlacementVisibility.More } ||
+        (minimal && ComposerTool.Model in pinnedTools)
     val overflow = ComposerTool.Attachments !in pinnedTools && (!compactShell || enabled) && (
         placement.hasOverflow(mentions != null, otherReferences, dictation != null, expand, hasModel) || hasCommands ||
+            (hasModel && ComposerTool.Model in deferred) || (expand && ComposerTool.Expand in deferred) ||
             ConversationMenuSlots.composerActions(session).isNotEmpty()
         )
     return ComposerToolLayout(
-        placement, pinnedTools, toolRow, otherReferences, placement.referenceShortcut(mentions != null, otherReferences), overflow,
+        placement, deferred, pinnedTools, toolRow, otherReferences, placement.referenceShortcut(mentions != null, otherReferences), overflow,
         dictation != null && (ComposerTool.Dictation in pinnedTools || dictation.active),
         showModel = modelChoice == UIPlacementVisibility.Pinned,
-        keepModelInToolbar = hasModel && ((!toolRow && showModel) || modelChoice == UIPlacementVisibility.More),
+        keepModelInToolbar = !minimal && hasModel && ((!toolRow && showModel) || modelChoice == UIPlacementVisibility.More),
     )
 }
 
@@ -148,6 +195,7 @@ internal fun RowScope.ComposerLeadingTools(
     tools: ComposerToolLayout, enabled: Boolean, sending: Boolean, compactShell: Boolean,
     focused: Boolean, expanded: Boolean, mentionLabel: String?, onAdd: () -> Unit, onHideKeyboard: () -> Unit,
     onReference: (ComposerReference) -> Unit, leading: (@Composable RowScope.() -> Unit)?,
+    pickers: MinimalComposerPickers?,
 ) {
     if (tools.showNativePlus) {
         JIconButton(PersonaIcons.add, stringResource(R.string.chat_composer_add), onAdd, enabled = !sending && enabled)
@@ -165,6 +213,8 @@ internal fun RowScope.ComposerLeadingTools(
             JIconButton(PersonaIcons.mention, label, { onReference(reference) }, enabled = enabled)
         }
         leading?.invoke(this)
+    } else if (pickers != null && leading != null) {
+        CompositionLocalProvider(LocalMinimalComposerPickers provides pickers) { leading.invoke(this) }
     }
 }
 
@@ -192,11 +242,11 @@ internal fun PlacedComposerToolbar(
 
 @Composable
 internal fun placedComposerMenuActions(
-    layout: ChatActionPlacement, attachments: List<JAction>, mentionLabel: String?, otherReferences: Boolean,
+    layout: ChatActionPlacement, deferred: Set<ComposerTool>, attachments: List<JAction>, mentionLabel: String?, otherReferences: Boolean,
     model: Boolean, dictation: DictationControl?, expand: Boolean, onReference: (ComposerReference) -> Unit,
-    onModel: () -> Unit, onExpand: () -> Unit,
+    onModel: () -> Unit, onExpand: () -> Unit, pickers: MinimalComposerPickers?, starter: ComposerStarterAction?,
 ): List<JAction> {
-    val tools = layout.order(ComposerTool.entries.filter { layout.choice(it) == UIPlacementVisibility.More }) { it.id }
+    val tools = layout.order(ComposerTool.entries.filter { it in deferred || layout.choice(it) == UIPlacementVisibility.More }) { it.id }
     // The pre-existing picker combines files, sessions and, where available, roles and tasks.
     val combineReferences = ComposerTool.ReferenceFile in tools && ComposerTool.ReferenceSession in tools &&
         !layout.orders(ComposerTool.ReferenceFile.id) && !layout.orders(ComposerTool.ReferenceSession.id)
@@ -212,7 +262,8 @@ internal fun placedComposerMenuActions(
                 ComposerTool.ReferenceSession -> if (mentionLabel != null && !combineReferences) {
                     add(JAction(stringResource(tool.label)) { onReference(ComposerReference.Session) })
                 }
-                ComposerTool.Model -> if (model) add(JAction(stringResource(tool.label), onClick = onModel))
+                ComposerTool.Model -> if (model) add(JAction(stringResource(tool.label), subtitle = pickers?.modelLabel,
+                    enabled = pickers?.modelEnabled != false, onClick = onModel))
                 ComposerTool.Dictation -> if (dictation != null && !dictation.active) {
                     add(JAction(stringResource(tool.label), onClick = dictation::tap))
                 }
@@ -222,6 +273,9 @@ internal fun placedComposerMenuActions(
         if (otherReferences && !combineReferences) {
             add(JAction(stringResource(ComposerReference.Other.label)) { onReference(ComposerReference.Other) })
         }
+        if (pickers?.modeLabel != null) add(JAction(stringResource(R.string.chat_info_permission),
+            subtitle = pickers.modeLabel) { pickers.openMode = true })
+        if (starter != null) add(JAction(starter.label, starter.icon, onClick = starter.onClick))
     }
 }
 
@@ -245,6 +299,7 @@ internal fun ChatComposerToolMenu(
     open: ComposerToolsMenu, tools: ComposerToolLayout, session: SessionKey, state: ChatComposerState, service: ChatComposerService?,
     working: Boolean, canClear: Boolean, useMainCommands: Boolean, limits: ImageLimits, mentionLabel: String?,
     model: Boolean, dictation: DictationControl?, expand: Boolean, extensionPrompts: List<ExtensionQuickPrompt>,
+    pickers: MinimalComposerPickers?, starter: ComposerStarterAction?,
     onCommand: (String) -> Unit, onPhotos: (Int) -> Unit, onCamera: () -> Unit, onFiles: () -> Unit,
     onReference: (ComposerReference) -> Unit, onModel: () -> Unit, onExpand: () -> Unit, onClear: () -> Unit, onDismiss: () -> Unit,
 ) {
@@ -254,8 +309,8 @@ internal fun ChatComposerToolMenu(
     } else emptyList()
     val actions = if (open == ComposerToolsMenu.AttachLocal) attachments else composerMenuActions(
         session, state, working, canClear, useMainCommands, extensionPrompts, onCommand, onClear,
-        tools = placedComposerMenuActions(placement, attachments, mentionLabel, tools.otherReferences, model,
-            dictation, expand, onReference, onModel, onExpand),
+        tools = placedComposerMenuActions(placement, tools.deferred, attachments, mentionLabel, tools.otherReferences, model,
+            dictation, expand, onReference, onModel, onExpand, pickers, starter),
     )
     val title = if (open == ComposerToolsMenu.AttachLocal) R.string.chat_layout_attach_local else R.string.chat_composer_menu_title
     if (actions.isNotEmpty()) ChatActionsSheet(actions, onDismiss, title = stringResource(title))

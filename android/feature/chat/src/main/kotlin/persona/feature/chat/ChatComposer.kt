@@ -131,20 +131,11 @@ fun ChatComposer(
     val performUpload: ComposerAttachmentUpload = upload ?: { uploadService, uploadSession, attachment, onStaged ->
         state.uploadDraftAttachment(context, uploadService, uploadSession, attachment, uploadDestination, currentImageLimits, onStaged)
     }
+    val minimal = PersonaTheme.isMinimal
     val compactShell = useShellSurface && PersonaTheme.style == AppStyle.Glass
     val adaptiveProbePage = "chat:${session.path}"
     val resources = LocalResources.current
-    val photosOnly = stringResource(R.string.chat_composer_photos_only)
-    val videosOnly = stringResource(R.string.chat_composer_videos_only)
-    val filesOnly = stringResource(R.string.chat_composer_files_only)
-    val contextOnly = stringResource(R.string.chat_links_context_default)
-    SideEffect {
-        state.longImageNote = longImageNote(resources)
-        state.photosOnlyText = photosOnly
-        state.videosOnlyText = videosOnly
-        state.filesOnlyText = filesOnly
-        state.contextOnlyText = contextOnly
-    }
+    ComposerDraftLabels(state)
     val hasContent = state.hasContent || extraContent
     val scope = rememberCoroutineScope()
     // Picker callbacks can overlap while a provider is read; serialize them so each sees the places already taken.
@@ -152,6 +143,7 @@ fun ChatComposer(
     val uploadLimiter = remember(state, session, service) { ComposerUploadLimiter() }
     var menu by remember { mutableStateOf<ComposerToolsMenu?>(null) }
     var modelMenuRequest by remember(session) { mutableStateOf(false) }
+    val pickers = minimalComposerPickers(session, leading != null, modelPill != null)
     var reference by remember(session) { mutableStateOf(ComposerReference.All) }
     var confirmClear by remember { mutableStateOf(false) }
     var cameraDenied by remember { mutableStateOf(false) }
@@ -542,24 +534,32 @@ fun ChatComposer(
     // The composer's own width, for how much of the model pill fits (the web measures its composer card the same way).
     val density = androidx.compose.ui.platform.LocalDensity.current
     var composerDp by remember { mutableFloatStateOf(0f) }
+    // An empty starter can still start a call in one tap. Keep the space beside Send for dictation while typing.
+    val starterInMenu = trailingAction?.takeIf {
+        minimal && enabled && !sending && dictate?.active != true && blockedLabel == null && (hasContent || working || !it.primary)
+    }
     val tools = composerToolLayout(session, enabled, compactShell, mentions, dictate, offersExpand,
         canAttach = service != null, hasModel = modelPill != null, showModel = expanded && (enabled || keepToolbar),
-        hasCommands = !useMainCommands || extensionPrompts.isNotEmpty())
+        hasCommands = !useMainCommands || extensionPrompts.isNotEmpty() || (minimal && leading != null) || starterInMenu != null)
     val accessModel: @Composable (Boolean) -> Unit = { show ->
         if (modelPill != null) PlacedComposerModel(composerDp, compactShell, show, modelMenuRequest, tools.placement.modelVariant, modelPill) {
             modelMenuRequest = false
         }
     }
+    // The single-row style never expands a toolbar. Keep the picker alive for both + and /model.
+    if (minimal && modelPill != null && ComposerTool.Model !in tools.pinned) {
+        CompositionLocalProvider(LocalMinimalComposerPickers provides pickers) { accessModel(false) }
+    }
     ComposerFrame(
         modifier = if (!compactShell && modelPill != null) Modifier.onSizeChanged { composerDp = with(density) { it.width.toDp().value } } else Modifier,
         // Blank space around the field (its padding, beside the buttons) types too: one tap, not a hunt for the line.
         onBlankTap = { if (enabled) { focusRequester.requestFocus(); keyboard?.show() } },
-        expanded = expanded,
+        expanded = expanded && !minimal,
         useShellSurface = useShellSurface,
         leading = {
-            ComposerLeadingTools(tools, enabled, sending, compactShell, state.focused, expanded, mentionLabel,
+            ComposerLeadingTools(tools, enabled, sending, compactShell, state.focused, expanded && !minimal, mentionLabel,
                 onAdd = { menu = ComposerToolsMenu.All }, onHideKeyboard = { focusManager.clearFocus(); keyboard?.hide() },
-                onReference = ::startMention, leading = leading)
+                onReference = ::startMention, leading = leading, pickers = pickers)
         },
         toolbarEnd = if (tools.keepModelInToolbar) ({ accessModel(tools.showModel) }) else null,
         trailing = {
@@ -591,7 +591,7 @@ fun ChatComposer(
                         }
                     }
                 },
-                trailingAction = trailingAction,
+                trailingAction = trailingAction.takeIf { starterInMenu == null },
             )
         },
         accessory = {
@@ -669,7 +669,7 @@ fun ChatComposer(
     }
     menu?.let { open ->
         ChatComposerToolMenu(open, tools, session, state, service, working, canClear, useMainCommands, currentImageLimits,
-            mentionLabel, enabled && modelPill != null, dictate, offersExpand, extensionPrompts, onCommand,
+            mentionLabel, enabled && modelPill != null, dictate, offersExpand, extensionPrompts, pickers, starterInMenu, onCommand,
             onPhotos = { room -> launchPicker { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo) to room) } },
             onCamera = ::takePhoto, onFiles = { launchPicker { files.launch(arrayOf("*/*")) } },
             onReference = ::startMention, onModel = { modelMenuRequest = true }, onExpand = { expandedEditor = true },
@@ -680,6 +680,28 @@ fun ChatComposer(
         onCommand(SlashCommand.CLEAR)
     }
     if (cameraDenied) ChatComposerCameraDialog(onDismiss = { cameraDenied = false })
+}
+
+@Composable
+private fun minimalComposerPickers(session: SessionKey, hasMode: Boolean, hasModel: Boolean): MinimalComposerPickers? {
+    if (!PersonaTheme.isMinimal) return null
+    return remember(session, hasMode, hasModel) { MinimalComposerPickers() }
+}
+
+@Composable
+private fun ComposerDraftLabels(state: ChatComposerState) {
+    val resources = LocalResources.current
+    val photosOnly = stringResource(R.string.chat_composer_photos_only)
+    val videosOnly = stringResource(R.string.chat_composer_videos_only)
+    val filesOnly = stringResource(R.string.chat_composer_files_only)
+    val contextOnly = stringResource(R.string.chat_links_context_default)
+    SideEffect {
+        state.longImageNote = longImageNote(resources)
+        state.photosOnlyText = photosOnly
+        state.videosOnlyText = videosOnly
+        state.filesOnlyText = filesOnly
+        state.contextOnlyText = contextOnly
+    }
 }
 
 @Composable

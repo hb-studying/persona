@@ -104,6 +104,10 @@ internal fun ChatContextCard(context: ChatLinkContext, compact: Boolean = false,
     }
     val title = context.title.ifBlank { context.url.ifBlank { stringResource(R.string.chat_context_web_selection) } }
     val body = if (session || direction) context.text.lines().drop(1).joinToString(" ").trim() else context.text
+    if (quote && context.url.isBlank() && PersonaTheme.isMinimal) {
+        MinimalQuoteCard(label, body, context.msg, compact, lines, onRemove)
+        return
+    }
     val cardModifier = Modifier.fillMaxWidth().let { base ->
         val id = context.directionId
         if (id != null) base.testTag("direction-context-card-$id") else base

@@ -173,6 +173,7 @@ internal object Motions {
 const val InterfaceFontScaleCap = 1.35f
 
 val LocalAppStyle = compositionLocalOf { AppStyle.Default }
+private val LocalMinimal = compositionLocalOf { false }
 val LocalGlassLevel = compositionLocalOf { GlassLevel.Liquid }
 val LocalReduceMotion = compositionLocalOf { false }
 internal val LocalPersonaDarkTheme = compositionLocalOf { false }
@@ -180,6 +181,7 @@ internal val LocalPalette = compositionLocalOf { Palettes.GlassLight }
 internal val LocalType = compositionLocalOf { Types.Glass }
 
 object PersonaTheme {
+    val isMinimal: Boolean @Composable get() = LocalMinimal.current
     val darkTheme: Boolean @Composable get() = LocalPersonaDarkTheme.current
     val reduceMotion: Boolean @Composable get() = LocalReduceMotion.current
     val style: AppStyle @Composable get() = LocalAppStyle.current
@@ -202,6 +204,7 @@ fun PersonaTheme(
     @Suppress("UNUSED_PARAMETER") dynamicColor: Boolean = false,
     reduceMotion: Boolean = systemReduceMotion(),
     style: AppStyle = LocalAppStyle.current,
+    minimal: Boolean = LocalMinimal.current,
     content: @Composable () -> Unit,
 ) {
     val roleTheme = LocalExtensionRoleTheme.current
@@ -210,10 +213,12 @@ fun PersonaTheme(
     // Tone (#32656): the neutrals of this appearance; Default returns the style's palette itself. An extension's role
     // theme still goes over tone and theme color, and a theme color is held to its floors on the toned surfaces.
     val tone = (LocalToneChoice.current ?: AppAppearance.tones).of(darkTheme)
-    val base = SurfaceTones.palette(Palettes.of(style, darkTheme), tone)
+    val isMinimal = minimal && style == AppStyle.Brief
+    val colors = if (isMinimal) Palettes.minimal(darkTheme) else Palettes.of(style, darkTheme)
+    val base = SurfaceTones.palette(colors, tone)
     val palette = roleTheme?.let { ExtensionThemeColors.palette(it, style, darkTheme) }
         ?: accent?.let { ThemeColors.palette(base, it, toned = tone != SurfaceTone.Default) } ?: base
-    val type = Types.of(style)
+    val type = if (isMinimal) Types.Glass else Types.of(style)
     val shapes = Shapes.of(style)
     val chosenDensity = LocalDensity.current
     // Text size (#32656): Standard, with no stepped theme above, keeps the densities exactly as they were. A step is taken
@@ -229,6 +234,7 @@ fun PersonaTheme(
         LocalDensity provides interfaceDensity,
         LocalSystemTextDensity provides if (stepped) systemDensity else null,
         LocalAppStyle provides style,
+        LocalMinimal provides isMinimal,
         LocalPersonaDarkTheme provides darkTheme,
         LocalReduceMotion provides reduceMotion,
         LocalPalette provides palette,

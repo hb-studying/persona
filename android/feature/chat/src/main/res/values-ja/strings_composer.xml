@@ -39,6 +39,8 @@
     <string name="chat_mention_quote_cwd">フォルダ：%1$s</string>
     <string name="chat_mention_quote_last">最近の発言：%1$s</string>
     <string name="chat_quote_yours">あなたのメッセージを引用</string>
+    <string name="chat_quote_remove">引用を削除</string>
+    <string name="chat_quote_jump">元のメッセージに移動</string>
     <string name="chat_quote_from">%1$sを引用</string>
     <string name="chat_quote_selection">選択したテキストを引用 · %1$s</string>
     <string name="chat_quote_session">セッション %1$s を引用</string>

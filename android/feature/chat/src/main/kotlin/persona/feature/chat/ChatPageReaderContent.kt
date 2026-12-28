@@ -632,7 +632,8 @@ private fun ChatPageReaderNavigation(
     if (planSheet.value && activePlan != null) SideEffect { sheetPlan.value = activePlan }
     if (showJump || showPlanPill) Row(
         Modifier.fillMaxWidth().padding(horizontal = horizontalPadding).padding(bottom = Tokens.Space.s)
-            .then(if (showPlanPill) Modifier.layoutId(PlanReaderFooter) else Modifier),
+            // Give the jump button the same non-overlapping slot as a plan when reading older messages.
+            .then(if (showPlanPill || PersonaTheme.isMinimal) Modifier.layoutId(PlanReaderFooter) else Modifier),
         horizontalArrangement = Arrangement.spacedBy(Tokens.Space.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {

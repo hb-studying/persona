@@ -35,7 +35,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import persona.core.contracts.SessionKey
 import persona.core.designsystem.ChatContextBodyMaxHeight
 import persona.core.designsystem.JIcon
-import persona.core.designsystem.MessageContextGroup
 import persona.core.designsystem.PersonaTheme
 import persona.core.designsystem.ReadingContent
 import persona.core.designsystem.Tokens
@@ -134,7 +133,7 @@ fun PendingForwardBubble(text: String, id: String) {
     val rest = model.plain
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
     Column(Modifier.fillMaxWidth()) {
-        MessageContextGroup(contexts, "${id}/contexts", uri::openUri)
+        UserMessageContexts(contexts, "$id/contexts", uri::openUri)
         AttachedFileCards(model.attached)
         persona.core.designsystem.UserBubbleFrame {
             forwards.forEachIndexed { index, forward ->

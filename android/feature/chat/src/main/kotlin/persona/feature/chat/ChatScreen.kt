@@ -1791,9 +1791,14 @@ private fun ChatPageBottomBar(
         )
         return
     }
+    // Reserve the whole measured footer for actions, including expanded quotes and IME resizes.
+    val dockSurface = if (PersonaTheme.isMinimal) {
+        Modifier.fillMaxWidth().background(PersonaTheme.palette.line).padding(top = 1.dp)
+            .background(PersonaTheme.palette.background).padding(top = Tokens.Space.xs)
+    } else Modifier
     ChatFooterColumn(
         footerMeasure.trayFooterBudget,
-        Modifier.onSizeChanged { flags.footerHeight.intValue = it.height },
+        Modifier.onSizeChanged { flags.footerHeight.intValue = it.height }.then(dockSurface),
     ) {
         if (renderStyle != ChatRenderStyle.Assistant) ChatSessionStatusLine(
             ctx.status, session, ctx.snapshot.turnDurationSeconds,

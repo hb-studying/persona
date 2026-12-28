@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="settings_minimal_title">极简</string>
+    <string name="settings_minimal_summary">对话与操作栏分开，任务状态一目了然。</string>
     <string name="settings_style_intro">选一种你喜欢的样子，马上生效。主题色和深浅色在下面。</string>
     <string name="settings_style_transparency">透明效果</string>
     <string name="settings_style_glass_auto">Android 13 以上用折射玻璃，更早的系统用模糊玻璃；省电模式下，或者滑动明显掉帧时，自动换成不透明的面板。</string>

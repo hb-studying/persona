@@ -29,6 +29,22 @@ class AppStyleStoreTest {
         reopen()
     }
 
+    @Test fun minimalIsDistinctFromBriefAndRespectsSavedChoices() {
+        val store = AppStyleStore(context, defaultMinimal = true)
+        assertEquals(true, store.minimal)
+        assertEquals(AppStyle.Brief, store.style.value)
+        store.setStyle(AppStyle.Brief)
+        assertEquals(false, AppStyleStore(context, defaultMinimal = true).minimal)
+        store.setMinimal()
+        assertEquals(true, reopen().minimal)
+        for (style in AppStyle.entries) {
+            store.setStyle(style)
+            val restored = AppStyleStore(context, defaultMinimal = true)
+            assertEquals(style, restored.style.value)
+            assertEquals(false, restored.minimal)
+        }
+    }
+
     @Test fun nativeTerminalDefaultsOffAndPersistsBothChoices() {
         val store = reopen()
         assertEquals(false, store.terminalNativeVt.value)
